@@ -1,0 +1,425 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Arcade Pong: Cosmic Duel</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        /* Base Cosmic Arcade Theme */
+        body {
+            background-color: #0d0124; /* Deep space violet */
+            font-family: 'Press Start 2P', cursive; /* Ideal for retro look */
+            display: flex;
+            flex-direction: column;
+            justify-content: center;
+            align-items: center;
+            min-height: 100vh;
+            margin: 0;
+            padding: 20px 5px;
+            color: #ccff00; /* Neon green text */
+            text-shadow: 0 0 5px rgba(204, 255, 0, 0.8);
+        }
+
+        @font-face {
+            font-family: 'Press Start 2P';
+            font-style: normal;
+            font-weight: 400;
+            src: local('Press Start 2P'), url('https://fonts.gstatic.com/s/pressstart2p/v14/R70mglzBfF5PCPu6--_LqF_TjG-w6l3S.woff2') format('woff2');
+        }
+
+        #game-container {
+            width: 100%;
+            max-width: 650px;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            padding: 15px;
+            background-color: #1a013d; /* Darker console background */
+            border: 5px solid #ff00ff; /* Neon magenta border */
+            box-shadow: 0 0 30px rgba(255, 0, 255, 0.7), inset 0 0 10px rgba(204, 255, 0, 0.5);
+            border-radius: 10px;
+        }
+
+        /* Game Board/Canvas Styling */
+        #game-board {
+            border: 3px dashed #ccff00; /* Neon green dashed outline */
+            background-color: #000000;
+            box-shadow: 0 0 15px rgba(204, 255, 0, 0.5);
+            margin: 10px 0;
+        }
+        
+        /* Score and Messages */
+        #score-board {
+            font-size: 1.5rem;
+            margin-bottom: 10px;
+            text-align: center;
+        }
+
+        /* Mobile Controls */
+        #mobile-controls {
+            display: flex;
+            justify-content: space-around;
+            width: 100%;
+            max-width: 400px;
+            margin-top: 20px;
+        }
+
+        .control-area {
+            width: 45%;
+            padding: 15px 0;
+            background-color: #330066;
+            border-radius: 8px;
+            text-align: center;
+            font-size: 0.8rem;
+            text-shadow: none;
+            box-shadow: 0 0 10px #ff00ff;
+            user-select: none;
+            cursor: pointer;
+        }
+
+        .control-area span {
+            display: block;
+            font-size: 1rem;
+            font-weight: bold;
+            color: #ccff00;
+        }
+
+        .pause-button {
+            background-color: #ff00ff;
+            color: #0d0124;
+            padding: 10px 20px;
+            margin-top: 15px;
+            border-radius: 5px;
+            font-size: 1rem;
+            font-family: 'Press Start 2P', cursive;
+            cursor: pointer;
+            box-shadow: 0 0 15px rgba(255, 0, 255, 0.8);
+            transition: all 0.2s;
+        }
+        .pause-button:hover {
+            background-color: #ff33ff;
+            box-shadow: 0 0 25px rgba(255, 0, 255, 1);
+        }
+        
+    </style>
+</head>
+<body>
+
+    <div id="game-container">
+        <h1 class="text-2xl mb-4 font-bold">ARCADE PONG</h1>
+        <div id="score-board">
+            Player: <span id="player-score">0</span> | AI: <span id="ai-score">0</span>
+        </div>
+        <canvas id="game-board" width="600" height="400"></canvas>
+
+        <button id="pause-button" class="pause-button">PAUSE / START</button>
+
+        <!-- Mobile Touch Controls -->
+        <div id="mobile-controls" class="md:hidden">
+            <div id="up-control" class="control-area" data-action="up">
+                <span>▲ UP</span>
+                MOVE UP
+            </div>
+            <div id="down-control" class="control-area" data-action="down">
+                <span>▼ DOWN</span>
+                MOVE DOWN
+            </div>
+        </div>
+    </div>
+
+    <script>
+        // --- GAME LOGIC ---
+
+        // Canvas Setup
+        const canvas = document.getElementById('game-board');
+        const ctx = canvas.getContext('2d');
+
+        // Game Constants
+        const CANVAS_WIDTH = 600;
+        const CANVAS_HEIGHT = 400;
+        const PADDLE_WIDTH = 10;
+        const PADDLE_HEIGHT = 80;
+        const BALL_SIZE = 8;
+        const MAX_SCORE = 5;
+
+        // Colors
+        const PADDLE_COLOR = '#ff00ff'; // Neon Magenta
+        const BALL_COLOR = '#ccff00';  // Neon Green
+
+        // Game State
+        let player = {
+            x: 20,
+            y: CANVAS_HEIGHT / 2 - PADDLE_HEIGHT / 2,
+            dy: 0, // speed
+            score: 0
+        };
+
+        let ai = {
+            x: CANVAS_WIDTH - 20 - PADDLE_WIDTH,
+            y: CANVAS_HEIGHT / 2 - PADDLE_HEIGHT / 2,
+            dy: 5, // AI speed
+            score: 0
+        };
+
+        let ball = {
+            x: CANVAS_WIDTH / 2,
+            y: CANVAS_HEIGHT / 2,
+            dx: 5, // speed x
+            dy: 3  // speed y
+        };
+
+        let isPaused = true;
+        let gameLoop;
+
+        // DOM Elements
+        const playerScoreEl = document.getElementById('player-score');
+        const aiScoreEl = document.getElementById('ai-score');
+        const pauseButton = document.getElementById('pause-button');
+
+        /**
+         * Draws a rectangle (used for paddles and ball)
+         * @param {number} x - x coordinate
+         * @param {number} y - y coordinate
+         * @param {number} w - width
+         * @param {number} h - height
+         * @param {string} color - fill color
+         */
+        function drawRect(x, y, w, h, color) {
+            ctx.fillStyle = color;
+            ctx.shadowColor = color;
+            ctx.shadowBlur = 10; // Neon glow effect
+            ctx.fillRect(x, y, w, h);
+            ctx.shadowBlur = 0; // Reset shadow
+        }
+
+        /**
+         * Resets the ball to the center and gives it a random initial direction.
+         * @param {number} direction - 1 for serving right, -1 for serving left
+         */
+        function resetBall(direction) {
+            ball.x = CANVAS_WIDTH / 2;
+            ball.y = CANVAS_HEIGHT / 2;
+            ball.dx = direction * 5;
+            ball.dy = (Math.random() * 6 - 3); // Random vertical speed between -3 and 3
+        }
+
+        /**
+         * Main drawing function.
+         */
+        function draw() {
+            // 1. Clear the canvas (Black background handled by CSS)
+            ctx.clearRect(0, 0, CANVAS_WIDTH, CANVAS_HEIGHT);
+
+            // 2. Draw Center Line (Dashed)
+            ctx.strokeStyle = '#333333';
+            ctx.lineWidth = 4;
+            ctx.setLineDash([10, 10]);
+            ctx.beginPath();
+            ctx.moveTo(CANVAS_WIDTH / 2, 0);
+            ctx.lineTo(CANVAS_WIDTH / 2, CANVAS_HEIGHT);
+            ctx.stroke();
+            ctx.setLineDash([]); // Reset dashed line
+
+            // 3. Draw Paddles
+            drawRect(player.x, player.y, PADDLE_WIDTH, PADDLE_HEIGHT, PADDLE_COLOR);
+            drawRect(ai.x, ai.y, PADDLE_WIDTH, PADDLE_HEIGHT, PADDLE_COLOR);
+
+            // 4. Draw Ball
+            drawRect(ball.x - BALL_SIZE / 2, ball.y - BALL_SIZE / 2, BALL_SIZE, BALL_SIZE, BALL_COLOR);
+
+            // 5. Draw Scores
+            playerScoreEl.textContent = player.score;
+            aiScoreEl.textContent = ai.score;
+            pauseButton.textContent = isPaused ? (player.score >= MAX_SCORE || ai.score >= MAX_SCORE ? "GAME OVER! PLAY AGAIN" : "START GAME") : "PAUSE";
+        }
+
+        /**
+         * Moves paddles and checks ball physics.
+         */
+        function update() {
+            if (isPaused) return;
+
+            // --- 1. Move Paddles ---
+            player.y += player.dy;
+            
+            // AI Movement (Simple tracking)
+            if (ball.dx > 0) { // Only move AI when ball is moving toward it
+                if (ai.y + PADDLE_HEIGHT / 2 < ball.y) {
+                    ai.y += ai.dy;
+                } else if (ai.y + PADDLE_HEIGHT / 2 > ball.y) {
+                    ai.y -= ai.dy;
+                }
+            }
+
+            // Keep Paddles on screen
+            player.y = Math.max(0, Math.min(CANVAS_HEIGHT - PADDLE_HEIGHT, player.y));
+            ai.y = Math.max(0, Math.min(CANVAS_HEIGHT - PADDLE_HEIGHT, ai.y));
+
+
+            // --- 2. Move Ball ---
+            ball.x += ball.dx;
+            ball.y += ball.dy;
+
+            // Wall collision (Top/Bottom)
+            if (ball.y < BALL_SIZE / 2 || ball.y > CANVAS_HEIGHT - BALL_SIZE / 2) {
+                ball.dy *= -1; // Reverse vertical direction
+            }
+
+            // --- 3. Paddle Collision ---
+
+            // Player Paddle Collision (Left side)
+            if (ball.x < player.x + PADDLE_WIDTH + BALL_SIZE / 2 &&
+                ball.y > player.y &&
+                ball.y < player.y + PADDLE_HEIGHT &&
+                ball.dx < 0) {
+                
+                // Adjust velocity based on where the ball hit the paddle
+                let collidePoint = ball.y - (player.y + PADDLE_HEIGHT / 2);
+                collidePoint = collidePoint / (PADDLE_HEIGHT / 2);
+                
+                ball.dx *= -1.1; // Reverse and slightly increase speed
+                ball.dy = collidePoint * 6; // Angle depends on hit point
+            }
+
+            // AI Paddle Collision (Right side)
+            if (ball.x > ai.x - BALL_SIZE / 2 &&
+                ball.y > ai.y &&
+                ball.y < ai.y + PADDLE_HEIGHT &&
+                ball.dx > 0) {
+                
+                let collidePoint = ball.y - (ai.y + PADDLE_HEIGHT / 2);
+                collidePoint = collidePoint / (PADDLE_HEIGHT / 2);
+                
+                ball.dx *= -1.1; // Reverse and slightly increase speed
+                ball.dy = collidePoint * 6; // Angle depends on hit point
+            }
+
+            // --- 4. Scoring (Out of bounds) ---
+            if (ball.x < 0) {
+                ai.score++;
+                if (ai.score >= MAX_SCORE) {
+                    gameOver("AI");
+                } else {
+                    resetBall(1); // Serve right to AI
+                }
+            } else if (ball.x > CANVAS_WIDTH) {
+                player.score++;
+                if (player.score >= MAX_SCORE) {
+                    gameOver("Player");
+                } else {
+                    resetBall(-1); // Serve left to Player
+                }
+            }
+        }
+
+        /**
+         * The main game loop function.
+         */
+        function loop() {
+            update();
+            draw();
+            gameLoop = requestAnimationFrame(loop);
+        }
+
+        /**
+         * Ends the game and displays a final message.
+         * @param {string} winner - The winner of the game.
+         */
+        function gameOver(winner) {
+            isPaused = true;
+            cancelAnimationFrame(gameLoop);
+            
+            pauseButton.textContent = "GAME OVER! " + winner.toUpperCase() + " WINS! (Click to restart)";
+            pauseButton.removeEventListener('click', togglePause);
+            pauseButton.addEventListener('click', restartGame, { once: true });
+        }
+        
+        /**
+         * Restarts the game after a game over state.
+         */
+        function restartGame() {
+            player.score = 0;
+            ai.score = 0;
+            player.y = CANVAS_HEIGHT / 2 - PADDLE_HEIGHT / 2;
+            ai.y = CANVAS_HEIGHT / 2 - PADDLE_HEIGHT / 2;
+            isPaused = true;
+            resetBall(1); // Serve to the right
+            pauseButton.removeEventListener('click', restartGame);
+            pauseButton.addEventListener('click', togglePause);
+            loop(); // Start the loop, it will pause until click
+        }
+
+        /**
+         * Toggles the pause state.
+         */
+        function togglePause() {
+            isPaused = !isPaused;
+        }
+
+
+        // --- Event Listeners and Mobile Controls ---
+
+        // Desktop Keyboard Controls
+        document.addEventListener('keydown', (e) => {
+            if (e.key === 'ArrowUp' || e.key === 'w') {
+                player.dy = -7;
+            } else if (e.key === 'ArrowDown' || e.key === 's') {
+                player.dy = 7;
+            } else if (e.key === ' ' || e.key === 'Enter') {
+                togglePause();
+            }
+        });
+
+        document.addEventListener('keyup', (e) => {
+            if ((e.key === 'ArrowUp' || e.key === 'w' || e.key === 'ArrowDown' || e.key === 's') && player.dy !== 0) {
+                player.dy = 0;
+            }
+        });
+
+        // Mobile Touch Controls
+        let moveInterval = null;
+        
+        function handleStart(e) {
+            e.preventDefault(); // Prevent scrolling
+            const action = e.currentTarget.getAttribute('data-action');
+            if (action === 'up') {
+                player.dy = -7;
+            } else if (action === 'down') {
+                player.dy = 7;
+            }
+            if (isPaused) togglePause();
+        }
+
+        function handleEnd(e) {
+            e.preventDefault();
+            player.dy = 0;
+        }
+
+        // Apply touch listeners to the control areas
+        document.getElementById('up-control').addEventListener('touchstart', handleStart, { passive: false });
+        document.getElementById('up-control').addEventListener('touchend', handleEnd, { passive: false });
+        document.getElementById('down-control').addEventListener('touchstart', handleStart, { passive: false });
+        document.getElementById('down-control').addEventListener('touchend', handleEnd, { passive: false });
+
+        // Pause/Start Button
+        pauseButton.addEventListener('click', togglePause);
+        
+        // Initial setup
+        window.onload = function() {
+            // Adjust canvas size for mobile screens if needed, though fixed size works well for Pong aspect ratio
+            const container = document.getElementById('game-container');
+            const newWidth = Math.min(CANVAS_WIDTH, container.offsetWidth - 30);
+            const newHeight = newWidth * (CANVAS_HEIGHT / CANVAS_WIDTH);
+            
+            canvas.width = CANVAS_WIDTH;
+            canvas.height = CANVAS_HEIGHT;
+
+            // Start the game loop (it begins in a paused state)
+            loop();
+            draw(); 
+        };
+    </script>
+</body>
+</html>
+
